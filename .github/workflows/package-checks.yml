@@ -32,7 +32,9 @@ jobs:
           channel: stable
           flutter-version: ${{ matrix.version }}
       - run: flutter --version
-      - run: flutter pub get --no-example
+      # Flutter 3.24's `flutter pub get --no-example` still probes the example's
+      # package config. Resolve the root with Dart (FLUTTER_ROOT set by setup).
+      - run: dart pub get
       # Keep the package's existing lint infos visible, while failing on warnings and errors.
       - run: flutter analyze --no-pub --no-fatal-infos --fatal-warnings lib test
       - run: flutter test --no-pub
