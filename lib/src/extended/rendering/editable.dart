@@ -77,7 +77,25 @@ class ExtendedRenderEditable extends _RenderEditable {
 
   @override
   String get plainText {
-    return ExtendedTextLibraryUtils.textSpanToActualText(_textPainter.text!);
+    if (!supportSpecialText) {
+      return ExtendedTextLibraryUtils.textSpanToActualText(_textPainter.text!);
+    }
+    // Editing offsets refer to the source, never to accessibility labels.
+    // Count an atomic span once, even if it has display-only children.
+    final StringBuffer source = StringBuffer();
+    void append(InlineSpan span) {
+      if (span is SpecialInlineSpanBase) {
+        source.write((span as SpecialInlineSpanBase).actualText);
+      } else if (span is TextSpan) {
+        source.write(span.text ?? '');
+        span.children?.forEach(append);
+      } else {
+        source.write(span.toPlainText(includeSemanticsLabels: false));
+      }
+    }
+
+    append(_textPainter.text!);
+    return source.toString();
   }
 
   /// Move the selection to the beginning or end of a word.
