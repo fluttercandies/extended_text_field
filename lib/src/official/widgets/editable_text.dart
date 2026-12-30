@@ -3916,6 +3916,11 @@ class _EditableTextState extends State<_EditableText>
     _lastBottomViewInset = view.viewInsets.bottom;
   }
 
+  void _updateSpellCheckResults(SpellCheckResults results) {
+    spellCheckResults = results;
+    renderEditable.text = buildTextSpan();
+  }
+
   Future<void> _performSpellCheck(final String text) async {
     try {
       final Locale? localeForSpellChecking =
@@ -3935,8 +3940,9 @@ class _EditableTextState extends State<_EditableText>
         return;
       }
 
-      spellCheckResults = SpellCheckResults(text, suggestions);
-      renderEditable.text = buildTextSpan();
+      if (mounted) {
+        _updateSpellCheckResults(SpellCheckResults(text, suggestions));
+      }
     } catch (exception, stack) {
       FlutterError.reportError(FlutterErrorDetails(
         exception: exception,

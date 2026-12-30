@@ -176,6 +176,19 @@ class ExtendedEditableTextState extends _EditableTextState {
         extendedEditableText.extendedSpellCheckConfiguration);
   }
 
+  @override
+  void _updateSpellCheckResults(SpellCheckResults results) {
+    if (!supportSpecialText) {
+      super._updateSpellCheckResults(results);
+      return;
+    }
+    // Rebuild the inline widgets together with their spans. Updating just
+    // the render object's text can expose placeholders before layout.
+    setState(() {
+      spellCheckResults = results;
+    });
+  }
+
   /// Infers the [_SpellCheckConfiguration] used to perform spell check.
   ///
   /// If spell check is enabled, this will try to infer a value for
@@ -1197,7 +1210,7 @@ TextSpan _decorateSpecialTextSpan(
   }
 
   final bool didSplit = text != null && unsplitText == null;
-  return TextSpan(
+  return createTextSpan(
     text: unsplitText,
     children: children.isEmpty ? null : children,
     style: span.style,
@@ -1237,7 +1250,7 @@ List<TextSpan> _splitTextSpan(
       (TextRange range) => range.start < segmentEnd && range.end > segmentStart,
     );
     spans.add(
-      TextSpan(
+      createTextSpan(
         text: text.substring(segmentStart - start, segmentEnd - start),
         style: isMisspelled
             ? source.style?.merge(misspelledTextStyle) ?? misspelledTextStyle
