@@ -1,0 +1,40 @@
+name: Package checks
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Flutter ${{ matrix.flutter }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flutter: '3.24.0'
+            version: '3.24.0'
+          - flutter: stable
+            version: ''
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: ${{ matrix.version }}
+      - run: flutter --version
+      # Flutter 3.24's `flutter pub get --no-example` still probes the example's
+      # package config. Resolve the root with Dart (FLUTTER_ROOT set by setup).
+      - run: dart pub get
+      # Keep the package's existing lint infos visible, while failing on warnings and errors.
+      - run: flutter analyze --no-pub --no-fatal-infos --fatal-warnings lib test
+      - run: flutter test --no-pub
