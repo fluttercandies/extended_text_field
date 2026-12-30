@@ -155,7 +155,15 @@ class ExtendedEditableText extends _EditableText {
   }
 }
 
+typedef _PendingSpecialTextDeletion = ({
+  TextEditingValue raw,
+  TextEditingValue corrected,
+  TextInputConnection connection,
+});
+
 class ExtendedEditableTextState extends _EditableTextState {
+  _PendingSpecialTextDeletion? _pendingSpecialTextDeletion;
+
   ExtendedEditableText get extendedEditableText =>
       widget as ExtendedEditableText;
   ExtendedSpellCheckConfiguration get extendedSpellCheckConfiguration =>
@@ -174,6 +182,33 @@ class ExtendedEditableTextState extends _EditableTextState {
     super.initState();
     _spellCheckConfiguration = _inferSpellCheckConfiguration(
         extendedEditableText.extendedSpellCheckConfiguration);
+  }
+
+  @override
+  void didUpdateWidget(_EditableText oldWidget) {
+    if (widget.controller != oldWidget.controller ||
+        widget.focusNode != oldWidget.focusNode ||
+        widget.readOnly != oldWidget.readOnly ||
+        widget.obscureText != oldWidget.obscureText) {
+      _pendingSpecialTextDeletion = null;
+    }
+    super.didUpdateWidget(oldWidget);
+  }
+
+  @override
+  void _handleFocusChanged() {
+    _pendingSpecialTextDeletion = null;
+    super._handleFocusChanged();
+  }
+
+  @override
+  void _didChangeTextEditingValue() {
+    // The correction itself updates the controller. Any different local
+    // value invalidates the pending replay, even if it later changes back.
+    if (_pendingSpecialTextDeletion?.corrected != _value) {
+      _pendingSpecialTextDeletion = null;
+    }
+    super._didChangeTextEditingValue();
   }
 
   /// Infers the [_SpellCheckConfiguration] used to perform spell check.
@@ -693,6 +728,11 @@ class ExtendedEditableTextState extends _EditableTextState {
 
   @override
   void updateEditingValue(TextEditingValue value) {
+    final TextEditingValue rawValue = value;
+    final _PendingSpecialTextDeletion? pendingDeletion =
+        _pendingSpecialTextDeletion;
+    _pendingSpecialTextDeletion = null;
+
     // This method handles text editing state updates from the platform text
     // input plugin. The [EditableText] may not have the focus or an open input
     // connection, as autofill can update a disconnected [EditableText].
@@ -700,6 +740,22 @@ class ExtendedEditableTextState extends _EditableTextState {
     // Since we still have to support keyboard select, this is the best place
     // to disable text updating.
     if (!_shouldCreateInputConnection) {
+      return;
+    }
+
+    // A platform can repeat its previous, uncorrected editing snapshot
+    // after a partial deletion was expanded to a whole special-text deletion.
+    // The text input protocol has no edit ID: consume at most one such replay
+    // rather than indefinitely rejecting a subsequent identical user edit.
+    if (pendingDeletion != null &&
+        !widget.readOnly &&
+        supportSpecialText &&
+        _hasInputConnection &&
+        identical(pendingDeletion.connection, _textInputConnection) &&
+        pendingDeletion.raw == rawValue &&
+        pendingDeletion.corrected == _value) {
+      _lastKnownRemoteTextEditingValue = rawValue;
+      _updateRemoteEditingValueIfNeeded();
       return;
     }
 
@@ -715,6 +771,7 @@ class ExtendedEditableTextState extends _EditableTextState {
       value = _value.copyWith(selection: value.selection);
     }
     _lastKnownRemoteTextEditingValue = value;
+    final TextEditingValue beforeSpecialText = value;
     // zmtzawqlp
     value = _handleSpecialTextSpan(value);
     if (value == _value) {
@@ -722,6 +779,16 @@ class ExtendedEditableTextState extends _EditableTextState {
       // the engine will notify twice for the same value.
       // Track at https://github.com/flutter/flutter/issues/65811
       return;
+    }
+
+    // A text change performed by _handleSpecialTextSpan is an atomic
+    // special-text deletion, not an ordinary IME update or caret correction.
+    if (beforeSpecialText.text != value.text && _hasInputConnection) {
+      _pendingSpecialTextDeletion = (
+        raw: rawValue,
+        corrected: value,
+        connection: _textInputConnection!,
+      );
     }
 
     if (value.text == _value.text && value.composing == _value.composing) {
@@ -756,6 +823,12 @@ class ExtendedEditableTextState extends _EditableTextState {
       _formatAndSetValue(value, SelectionChangedCause.keyboard);
     }
 
+    // An input formatter can reject the correction without notifying the
+    // controller, or a user callback can change the value during formatting.
+    if (_pendingSpecialTextDeletion?.corrected != _value) {
+      _pendingSpecialTextDeletion = null;
+    }
+
     // Wherever the value is changed by the user, schedule a showCaretOnScreen
     // to make sure the user can see the changes they just made. Programmatic
     // changes to `textEditingValue` do not trigger the behavior even if the
@@ -772,6 +845,7 @@ class ExtendedEditableTextState extends _EditableTextState {
   @override
   void userUpdateTextEditingValue(
       TextEditingValue value, SelectionChangedCause? cause) {
+    _pendingSpecialTextDeletion = null;
     // zmtzawqlp
     value = _handleSpecialTextSpan(value);
     // Compare the current TextEditingValue with the pre-format new
