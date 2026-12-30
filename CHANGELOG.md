@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+* Fix a repeated platform editing update undoing a whole special-text deletion.
+
 ## 17.0.0
 
 * Migrate to Flutter 3.44.0
